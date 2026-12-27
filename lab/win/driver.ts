@@ -239,17 +239,17 @@ const broken = async () => {
     await serving('node')
     return { ...remote('check'), failed: h.verdict().failed }
   })
-  await check('a missing exe (antivirus quarantine) ends on Node', async () => {
-    offer('1.4.991', true)
+}
+/** On its own host: after `broken`, this Bun version is already refused. */
+const missing = async () => {
+  offer('1.4.990', true)
+  await check('Bun with an open terminal', async () => {
     await deploy()
-    const v = h.verdict()
-    say(
-      'after offering the next build',
-      kindOf(census().find((x) => x.id === remote('status').meta.pid)),
-      JSON.stringify(v)
-    )
-    const p = census().find((x) => x.id === remote('status').meta.pid)!
-    need(kindOf(p) === 'bun', 'the next build was not started')
+    await serving('bun')
+    return remote('create')
+  })
+  await check('a missing exe (antivirus quarantine) ends on Node', async () => {
+    const p = await serving('bun')
     await kill(p.id)
     fs.renameSync(p.path, `${p.path}.gone`)
     for (let i = 1; i <= 4; i++) {
@@ -421,6 +421,7 @@ const cases: Record<string, () => Promise<void>> = {
   bunpair: () => full('bunpair'),
   switch: switches,
   broken,
+  missing,
   measure,
   startup,
   gcsame: () => cleanup('same'),
@@ -432,7 +433,8 @@ const EXPECT: Record<string, number> = {
   bunself: 16,
   bunpair: 16,
   switch: 6,
-  broken: 3,
+  broken: 2,
+  missing: 2,
   measure: 7
 }
 try {

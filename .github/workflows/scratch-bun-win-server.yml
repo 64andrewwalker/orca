@@ -35,9 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, arch: x64, shell: cmd, defender: 'off', cases: 'node bunpair' }
-          - { os: windows-2025, arch: x64, shell: powershell, defender: 'on', cases: 'bunpair broken' }
-          - { os: windows-11-arm, arch: arm64, shell: powershell, defender: 'off', cases: 'bunpair node' }
+          - { os: windows-2022, arch: x64, shell: cmd, defender: 'off', cases: 'missing broken' }
+          - { os: windows-2025, arch: x64, shell: powershell, defender: 'on', cases: 'node missing bunpair' }
     name: ssh ${{ matrix.os }} ${{ matrix.shell }} ${{ matrix.cases }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
