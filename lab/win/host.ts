@@ -205,7 +205,7 @@ export const connect = async (n = 1) => {
   return v as J
 }
 export const kill = async (pid: number) => {
-  ps(`Stop-Process -Id ${pid} -Force; Wait-Process -Id ${pid} -Timeout 20 -EA 0`)
+  ps(`Stop-Process -Id ${pid} -Force; Wait-Process -Id ${pid} -Timeout 20 -EA 0; exit 0`)
   say('killed', pid)
 }
 export const stop = async (pid: number) => {

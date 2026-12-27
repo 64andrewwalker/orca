@@ -105,6 +105,9 @@ const update = async (kind: string, self: boolean) => {
     const left = fs.readdirSync(R).filter((n) => /^orcad-\d/.test(n))
     await serving(kind)
     remote('check')
+    for (const p of h.verdict().pairs ?? []) {
+      need(left.includes(`orcad-${p.node}`), `partner ${p.node} pruned, left ${left}`)
+    }
     return { ok, before, left, pairs: h.verdict().pairs }
   })
 }

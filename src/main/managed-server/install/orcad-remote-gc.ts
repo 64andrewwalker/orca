@@ -76,7 +76,13 @@ export async function gcOldOrcadVersions(options: OrcadGcOptions): Promise<boole
       ],
       // Screen Windows candidates together, then recheck dead candidates individually under the GC claim.
       ...(isWindowsRemoteHost(options.host)
-        ? { resolveExtraPinnedDirNames: (candidates) => windowsLiveCandidates(options, candidates) }
+        ? {
+            resolveExtraPinnedDirNames: async (candidates) => {
+              const live = await windowsLiveCandidates(options, candidates)
+              const partners = live && (await runtimePartnerPins(options))
+              return partners && [...live, ...orcadInstallDirNames(partners)]
+            }
+          }
         : {
             resolveExtraPinnedDirNames: async (candidates) => {
               const recent =

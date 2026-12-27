@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { parsePairingCode } from '@@/shared/remote-runtime/pairing/pairing'
+import { pairedRuntimeConnectionFromOffer } from '@@/shared/remote-runtime/pairing/paired-runtime-connection'
+import { subscribeRemoteRuntimeTransport } from '@@/shared/remote-runtime/requests/remote-runtime-subscription-transport'
 import { structuredAgentSessionCreateParams } from '@@/shared/agent-session/lifecycle/operations/structured-agent-session-create'
 type J = ReturnType<typeof JSON.parse>
 const H = homedir(),
@@ -130,21 +133,36 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
     return { ms: Date.now() - t0 }
   },
   watch: async () => {
-    const seen: J[] = [],
-      name = `w${Date.now()}.txt`
-    setTimeout(() => writeFileSync(join(proj, name), 'x'), 3000)
-    await call(
-      'files.watch',
-      { worktree: `id:${await wt()}` },
-      (x) => {
-        seen.push(x)
-        return JSON.stringify(x).includes(name)
-      },
-      30000
-    ).catch((e) => {
-      throw new Error(`${e.message} saw ${JSON.stringify(seen).slice(0, 500)}`)
+    const root = join(H, '.orca-remote'),
+      slot = JSON.parse(readFileSync(join(root, 'orcad-active.json'), 'utf8')).active
+    const ready = readFileSync(join(root, `orcad-${slot}`, '.orcad-readiness'), 'utf8')
+    const offer = [...ready.matchAll(/"((?:orca|https?):[^"]+)"/g)]
+      .map((m) => parsePairingCode(m[1]!))
+      .find(Boolean)
+    if (!offer) {
+      throw new Error('no pairing in the readiness file')
+    }
+    const conn = pairedRuntimeConnectionFromOffer({
+      ...offer,
+      endpoint: `ws://127.0.0.1:${new URL(offer.endpoint).port}`
+    } as never)
+    const seen: string[] = [],
+      name = `w${Date.now()}.txt`,
+      w = `id:${await wt()}`
+    let err = ''
+    const sub = await subscribeRemoteRuntimeTransport(conn, 'files.watch', { worktree: w }, 20000, {
+      onResponse: (r) => seen.push(JSON.stringify(r)),
+      onError: (e) => (err = e.message)
     })
-    return { event: name, frames: seen.length }
+    await sleep(3000)
+    const t = Date.now()
+    writeFileSync(join(proj, name), 'x')
+    await until('watch event', async () => seen.some((x) => x.includes(name)), 25000).catch((e) => {
+      throw new Error(`${e.message} ${err} saw ${seen.join(' ').slice(0, 500)}`)
+    })
+    const ms = Date.now() - t
+    sub.close()
+    return { event: name, ms }
   },
   search: async () => {
     writeFileSync(join(proj, 'find.txt'), 'needle_7431\n')
@@ -186,9 +204,7 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
     return { log: log.trim().split('\n').slice(-2) }
   },
   browser: async () => {
-    const root = join(H, '.orca-remote'),
-      slot = JSON.parse(readFileSync(join(root, 'orcad-active.json'), 'utf8')).active
-    const orca = join(root, `orcad-${slot}`, 'bin', 'orca.exe')
+    const orca = join(ud, 'cli', 'bin', 'orca.exe')
     const run = (...a: string[]) => {
       const r = spawnSync(orca, [...a, '--worktree', `path:${proj}`, '--json'], {
         encoding: 'utf8',
@@ -278,7 +294,9 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
             recursive: true
           }).length
         } catch {}
-        rmSync(u, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+        try {
+          rmSync(u, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+        } catch {}
       }
     }
     for (const v of Object.values(out)) {

@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, arch: x64, shell: cmd, defender: 'off', cases: 'node bunself bunpair' }
-          - { os: windows-2022, arch: x64, shell: bash, defender: 'off', cases: 'bunpair switch' }
+          - { os: windows-2022, arch: x64, shell: bash, defender: 'off', cases: 'bunpair broken switch' }
           - { os: windows-2025, arch: x64, shell: powershell, defender: 'on', cases: 'bunpair switch broken' }
           - { os: windows-2025, arch: x64, shell: cmd, defender: 'off', cases: 'measure' }
           - { os: windows-11-arm, arch: arm64, shell: powershell, defender: 'on', cases: 'node bunpair switch' }
