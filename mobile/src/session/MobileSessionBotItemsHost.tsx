@@ -133,6 +133,7 @@ export function MobileSessionBotItemsHost({
     nativeChatController,
     openBotPanel,
     itemReturn,
+    canDockItems,
     pageKey
   }
   const actionsRef = useRef(latest)
@@ -291,11 +292,12 @@ export function MobileSessionBotItemsHost({
         only: 'only' in from && from.only === true,
         reopen: () => actionsRef.current.openBotPanel(from)
       }
-      openBotChatTab(
-        itemChatTarget(item, chatId),
-        cur,
-        back ? (chat) => cur.itemReturn.rememberItemChat(chat, back) : undefined
-      )
+      openBotChatTab(itemChatTarget(item, chatId), cur, (chat) => {
+        // The screen can widen until Items docks while the chat opens.
+        if (back && (back.only || !actionsRef.current.canDockItems)) {
+          cur.itemReturn.rememberItemChat(chat, back)
+        }
+      })
     },
     []
   )
