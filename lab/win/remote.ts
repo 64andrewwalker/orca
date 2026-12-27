@@ -85,23 +85,46 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
     status: await rpc('status.get')
   }),
   rpc: async (a) => rpc(a.method, a.params, a.ms),
-  create: async () => {
+  create: async (a) => {
     mkdirSync(proj, { recursive: true })
     await rpc('repo.add', { path: proj, kind: 'folder' })
     const t = (await rpc('terminal.create', { worktree: `id:${await wt()}` })).terminal.handle
     await until('prompt', async () => /PS |>/.test(await tail(t)), 60000)
     await send(t, `$env:KEEP="alive$(40+2)"; echo "PID_$PID"`)
     const pid = await until('shell', async () => /PID_(\d+)/.exec(await tail(t))?.[1])
-    writeFileSync(join(H, 'term.json'), JSON.stringify({ pid }))
+    writeFileSync(join(H, `${a.name ?? 'term'}.json`), JSON.stringify({ pid }))
     return { shell: Number(pid) }
   },
-  check: async () => {
-    const { pid } = state(),
-      t = (await live()).handle,
+  // Asks every terminal, so an older daemon's own terminal is found by its shell.
+  check: async (a) => {
+    const { pid } = JSON.parse(readFileSync(join(H, `${a.name ?? 'term'}.json`), 'utf8')),
       n = Math.floor(Math.random() * 1e6)
-    await send(t, `echo "K${n}_$($env:KEEP)_P_$PID"`)
-    await until('same shell', async () => (await tail(t)).includes(`K${n}_alive42_P_${pid}`))
+    const found = await until('same shell', async () => {
+      for (const t of (await rpc('terminal.list', {})).terminals) {
+        await send(t.handle, `echo "K${n}_$($env:KEEP)_P_$PID"`).catch(() => {})
+      }
+      await sleep(700)
+      for (const t of (await rpc('terminal.list', {})).terminals) {
+        if ((await tail(t.handle).catch(() => '')).includes(`K${n}_alive42_P_${pid}`)) {
+          return t.handle
+        }
+      }
+    })
+    if (a.close) {
+      await rpc('terminal.close', { terminal: found })
+    }
     return { sameShell: Number(pid), projects: (await rpc('worktree.list', {})).worktrees.length }
+  },
+  pidFiles: async (a) => {
+    const files = readdirSync(ud, { recursive: true })
+      .map(String)
+      .filter((f) => /daemon-v\d+\.pid$/.test(f))
+    if (a.damage) {
+      for (const f of files) {
+        writeFileSync(join(ud, f), '{damaged')
+      }
+    }
+    return files.map((f) => [f, readFileSync(join(ud, f), 'utf8').slice(0, 400)])
   },
   ctrlc: async () => {
     const { pid } = state(),
@@ -146,23 +169,35 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
       ...offer,
       endpoint: `ws://127.0.0.1:${new URL(offer.endpoint).port}`
     } as never)
-    const seen: string[] = [],
+    const seen: J[] = [],
       name = `w${Date.now()}.txt`,
       w = `id:${await wt()}`
     let err = ''
     const sub = await subscribeRemoteRuntimeTransport(conn, 'files.watch', { worktree: w }, 20000, {
-      onResponse: (r) => seen.push(JSON.stringify(r)),
+      onResponse: (r) => seen.push(r),
       onError: (e) => (err = e.message)
     })
+    const changed = () =>
+      seen.filter((x) => x.result?.type === 'changed').flatMap((x) => x.result.events)
+    await until('ready', async () => seen.some((x) => x.result?.type === 'ready'), 20000)
     await sleep(3000)
+    const before = changed().length
     const t = Date.now()
     writeFileSync(join(proj, name), 'x')
-    await until('watch event', async () => seen.some((x) => x.includes(name)), 25000).catch((e) => {
-      throw new Error(`${e.message} ${err} saw ${seen.join(' ').slice(0, 500)}`)
+    // Windows answers with one whole-folder refresh ("overflow"), not the file's name.
+    const event = await until('watch event', async () => changed()[before], 25000).catch((e) => {
+      throw new Error(`${e.message} ${err} saw ${JSON.stringify(seen).slice(0, 900)}`)
     })
     const ms = Date.now() - t
+    const listed = JSON.stringify(await rpc('files.readDir', { worktree: w, relativePath: '' }))
     sub.close()
-    return { event: name, ms }
+    if (before !== 0) {
+      throw new Error(`events before the write: ${before}`)
+    }
+    if (!listed.includes(name)) {
+      throw new Error(`refresh does not list the file: ${listed.slice(0, 300)}`)
+    }
+    return { event, ms, listedAfterRefresh: true }
   },
   search: async () => {
     writeFileSync(join(proj, 'find.txt'), 'needle_7431\n')

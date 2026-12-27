@@ -289,23 +289,22 @@ const measure = async () => {
   }
   let first = true
   for (let round = 1; round <= 3; round++) {
-    for (const kind of round % 2 ? ['node', 'bun'] : ['bun', 'node']) {
+    for (const kind of ['node', 'bun']) {
       offer('1.4.990', kind === 'bun')
       await check(`round ${round} ${kind}`, async () => {
-        if (
-          !(round > 1 && kindOf(census().find((x) => x.id === remote('status').meta.pid)) === kind)
-        ) {
-          await deploy()
-        }
-        let p = await serving(kind)
+        await deploy()
+        await serving(kind)
         if (first) {
           remote('create')
           first = false
         }
-        await kill(p.id)
-        await connect()
-        p = await serving(kind)
         remote('check')
+        const cc = join(R, `orcad-${h.active()}`, '.orcad-compile-cache')
+        say(
+          'compile cache files',
+          kind,
+          fs.existsSync(cc) ? fs.readdirSync(cc, { recursive: true }).length : 0
+        )
         await h.sleep(60000)
         snap(`${kind} r${round} idle 60 s, one terminal`)
         remote('burst')
@@ -318,6 +317,9 @@ const measure = async () => {
     }
   }
   tree()
+  await startTimes()
+}
+const startTimes = async () => {
   await check('start time', () => {
     const v = h.verdict().pairs[0]
     const r = remote('startup', { node: v.node, bun: v.bun, n: 10 }, 900000)
@@ -327,13 +329,103 @@ const measure = async () => {
     return Object.keys(r)
   })
 }
+const startup = async () => {
+  offer('1.4.990', true)
+  await check('install', async () => {
+    await deploy()
+    await serving('bun')
+    return remote('create')
+  })
+  await startTimes()
+}
+const slots = () => fs.readdirSync(R).filter((n) => /^orcad-\d/.test(n))
+const updateNode = async (v: string) => {
+  offer(v, false)
+  await deploy()
+  await serving('node')
+  const c = await h.context(),
+    slot = managedOrcadSlot(c as never, h.port),
+    readiness = await probeOrcadSlotReadiness(slot, h.active()),
+    d = readiness.health?.terminalDaemon,
+    before = slots()
+  const pruned = await pruneManagedOrcadVersions({
+    slot,
+    serverTarget: c.serverTarget,
+    activeVersion: h.active(),
+    readiness
+  } as never)
+  const live = daemons().map((p) => /orcad-(\d[^\\/"]*)[\\/]daemon-entry/.exec(p.cmd)?.[1] ?? p.cmd)
+  const r = {
+    active: h.active(),
+    daemonReported: { state: d?.state, version: d?.buildVersion, protocol: d?.protocolVersion },
+    daemonsRunFrom: live,
+    pruned,
+    before,
+    after: slots()
+  }
+  say('update', v, JSON.stringify(r))
+  return r
+}
+/** Today's Node servers only: does an update delete the folder a live terminal daemon runs from? */
+const cleanup = async (mode: 'same' | 'older' | 'damaged') => {
+  await check('install and open a terminal', async () => {
+    const r = await updateNode('1.4.990')
+    need(r.daemonsRunFrom.length <= 1, 'more than one daemon')
+    return remote('create')
+  })
+  const origin = `orcad-${h.active()}`
+  const intact = (n: string) => {
+    const dir = join(R, n)
+    return (
+      fs.existsSync(join(dir, 'daemon-entry.js')) &&
+      fs.existsSync(join(dir, 'node_modules', 'node-pty', 'package.json'))
+    )
+  }
+  await check('first update', async () => {
+    const r = await updateNode(mode === 'older' ? '1.4.993' : '1.4.991')
+    if (mode === 'older') {
+      remote('create', { name: 'second' })
+      say('daemons', JSON.stringify(daemons().map((p) => p.cmd.slice(-260))))
+      need(daemons().length === 2, 'the newer daemon did not start beside the older one')
+    }
+    remote('check')
+    need(intact(origin), 'folder gone after one update')
+    return r
+  })
+  if (mode === 'damaged') {
+    say('damaged', JSON.stringify(remote('pidFiles', { damage: true })))
+  }
+  const second = await check('second update', async () => {
+    const r = await updateNode(mode === 'older' ? '1.4.994' : '1.4.992')
+    remote('check')
+    return r
+  })
+  await check('the live daemon still has its folder', () => {
+    need(
+      second?.daemonsRunFrom.some((v: string) => origin === `orcad-${v}`),
+      `no daemon runs from ${origin}`
+    )
+    need(intact(origin), `${origin} was removed; left ${slots()}`)
+    return { origin, left: slots() }
+  })
+  await check('the old terminal still closes cleanly', async () => {
+    const r = remote('check', { close: true })
+    await h.until('shell gone', () => !census().some((p) => p.id === r.sameShell), 30000)
+    return r
+  })
+  tree()
+}
 const cases: Record<string, () => Promise<void>> = {
   node: () => full('node'),
   bunself: () => full('bunself'),
   bunpair: () => full('bunpair'),
   switch: switches,
   broken,
-  measure
+  measure,
+  startup,
+  gcsame: () => cleanup('same'),
+  gcolder: () => cleanup('older'),
+  gcdamaged: () => cleanup('damaged')
 }
 const EXPECT: Record<string, number> = {
   node: 16,

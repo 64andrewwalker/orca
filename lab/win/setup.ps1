@@ -12,6 +12,8 @@ Copy-Item lab\win\kiro-cli.js C:\lab\bin\ -Force
 Set-Content C:\lab\bin\kiro-cli.cmd '@"C:\lab\bin\node.exe" "%~dp0kiro-cli.js" %*' -Encoding ascii
 $p = [Environment]::GetEnvironmentVariable('Path','Machine'); [Environment]::SetEnvironmentVariable('Path',"C:\lab\bin;$p",'Machine')
 [Environment]::SetEnvironmentVariable('ORCA_BACKGROUND_LAUNCH','1','Machine'); [Environment]::SetEnvironmentVariable('ORCA_TELEMETRY_DISABLED','1','Machine')
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe","${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | ? { Test-Path $_ } | select -First 1
+"browser: $chrome"; [Environment]::SetEnvironmentVariable('ORCA_BROWSER_EXECUTABLE',$chrome,'Machine')
 [Environment]::SetEnvironmentVariable('DO_NOT_TRACK','1','Machine')
 $pw = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid()) -AsPlainText -Force
 New-LocalUser $User -Password $pw | Out-Null

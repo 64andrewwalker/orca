@@ -196,7 +196,7 @@ const ops = {
     let targetFile = file
     if (path.basename(file) === ${text(ORCAD_LAUNCHER_FILENAME)}) {
       const standalone = path.join(path.dirname(file), ${text(ORCAD_STANDALONE_WINDOWS_EXECUTABLE)})
-      if (fs.existsSync(standalone)) {
+      if (fs.existsSync(standalone) || !fs.existsSync(file)) {
         try {
           const pre = fs.readFileSync(path.join(path.dirname(file), ${text(ORCAD_BUILD_HASH_FILENAME)}), 'utf8').trim().toLowerCase()
           if (/^[0-9a-f]{16}$/.test(pre)) return answer(${text(`${ORCAD_BUILD_HASH_MARKER} `)} + pre + '\\n')

@@ -13,6 +13,7 @@ import {
 } from './orcad-remote-launch'
 import {
   hasWindowsOrcadLaunchReport,
+  OrcadWindowsLaunchFailedError,
   readWindowsOrcadLaunchReport,
   readWindowsOrcadSlotRuntime,
   readWindowsOrcadSlotEntry,
@@ -26,6 +27,7 @@ import {
   parseOrcadReadinessWaitOutput
 } from './orcad-remote-readiness-wait'
 import type { OrcadHostTransport } from './orcad-host-transport'
+import { ORCAD_WINDOWS_RUNTIME_MISSING_EXIT } from '../host-state/orcad-windows-host-script'
 import { orcadLaunchBlockTracker } from '../activation/orcad-launch-blocked'
 import { readinessMatchesReusedIncumbent } from './orcad-reused-incumbent-readiness'
 import { isRemoteTransportRefusal } from './remote-install-transport'
@@ -149,7 +151,12 @@ export async function launchOrcadAndAwaitReadiness(
     const slotAnswer = await execOrcadRemote(
       target,
       windowsOrcadLaunchRuntimeCommand(target.host, spec.remoteInstallDir)
-    )
+    ).catch((error: unknown) => {
+      if (isSshCommandExitError(error) && error.exitCode === ORCAD_WINDOWS_RUNTIME_MISSING_EXIT) {
+        throw new OrcadWindowsLaunchFailedError('its program is missing from the host')
+      }
+      throw error
+    })
     const slotRuntime = readWindowsOrcadSlotRuntime(slotAnswer)
     const slotEntry = readWindowsOrcadSlotEntry(slotAnswer, target.host, spec.remoteInstallDir)
     target.onLaunchOwnership?.('launched')
@@ -291,6 +298,10 @@ async function windowsLaunchReportOutput(
     // Without a report the command error carries the better diagnostic.
     if (isSshCommandExitError(error) && hasWindowsOrcadLaunchReport(error.stdout)) {
       return error.stdout
+    }
+    // Without a report, a Bun exe never ran: Windows refused it or it is not a valid program.
+    if (isSshCommandExitError(error) && command.includes('/orcad.exe')) {
+      throw new OrcadWindowsLaunchFailedError(errorMessage(error))
     }
     throw error
   }
