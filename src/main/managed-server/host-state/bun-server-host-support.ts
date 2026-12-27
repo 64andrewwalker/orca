@@ -11,7 +11,7 @@ const TESTED_MACOS_MAJORS: Partial<Record<NodeRuntimeTarget, readonly number[]>>
 
 /** Hosts where a Bun server and its Node partner can take over from each other. */
 export const canPairBunServer = (host: Pick<RemoteHostPlatform, 'os'>): boolean =>
-  host.os !== 'win32'
+  host.os !== undefined
 
 /** Asks the host each time: a Mac can be upgraded while its server is installed. */
 export async function isHostTestedForBunServer(
