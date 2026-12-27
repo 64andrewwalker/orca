@@ -95,7 +95,7 @@ export function MobileBotGitHubPage(props: {
     removeMember: props.removeMember
   })
   useBackClaim(() => {
-    if (!people.dismiss() && !confirmRemove && !pickingDefault) {
+    if (!people.dismiss() && !confirmRemove && !picking) {
       props.onBack()
     }
     setConfirmRemove(false)
@@ -307,6 +307,7 @@ export function MobileBotGitHubPage(props: {
           account={entry}
           hostBots={props.hostBots}
           online={props.online}
+          notInstalled={ready && entry.installations.length === 0}
           onPickDefault={() => setPickingDefault(entry.userId)}
           onUnlink={accounts.length > 1 ? () => unlink(entry.userId) : null}
         />

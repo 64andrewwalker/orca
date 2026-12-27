@@ -14,12 +14,15 @@ export function GitHubAccountSection({
   account,
   hostBots,
   online,
+  notInstalled,
   onPickDefault,
   onUnlink
 }: {
   account: ReturnType<typeof gitHubLinkedAccounts>[number]
   hostBots: readonly PhoneBot[]
   online: boolean
+  /** Other users reach an installation, this one none; the page says so when nobody does. */
+  notInstalled: boolean
   onPickDefault: () => void
   onUnlink: (() => void) | null
 }) {
@@ -30,7 +33,15 @@ export function GitHubAccountSection({
     : t('bots.connect.askEachTime', 'Ask which bot')
   return (
     <SettingsSection title={t('bots.connect.account', 'Account')}>
-      <ListRow title={t('bots.connect.linkedAs', 'Linked as')} value={`@${account.login}`} />
+      <ListRow
+        title={t('bots.connect.linkedAs', 'Linked as')}
+        subtitle={
+          notInstalled
+            ? t('settings.bots.githubStatus.notInstalled', 'Orca not installed')
+            : undefined
+        }
+        value={`@${account.login}`}
+      />
       <ListRow
         title={t('bots.connect.defaultBot', 'Default bot for my requests')}
         value={defaultBot}
