@@ -252,7 +252,7 @@ const cmds: Record<string, (a: J) => Promise<J>> = {
     }
     let made = ''
     for (let i = 0; i < 6; i++) {
-      made = run('browser', 'tab', 'create', '--url', 'about:blank')
+      made = run('browser', 'tab', 'create', '--headless', '--url', 'about:blank')
       if (made.startsWith('0 ')) {
         break
       }

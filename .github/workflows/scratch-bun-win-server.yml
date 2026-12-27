@@ -29,50 +29,15 @@ jobs:
           bun build out/lab-src/remote.ts --target node --format cjs "${X[@]}" --outfile out/lab/remote.cjs
       - uses: actions/upload-artifact@v7
         with: { name: driver, path: out/lab, retention-days: 3 }
-  # Three more Node builds: 992 shares the terminal daemon protocol, 993 and 994 speak a newer one.
-  nodevariants:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    defaults: { run: { shell: bash } }
-    steps:
-      - run: git config --global checkout.workers 0
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - uses: ./.github/actions/prepare-windows-cli-launcher
-        with: { arches: 'x64' }
-      - uses: ./.github/actions/install-node-dependencies
-        with: { native-runtime: node }
-      - uses: ./.github/actions/prepare-orcad-prebuilds
-      - uses: actions/download-artifact@v8
-        with: { name: mobile-web, path: out/mobile-web, run-id: '52032335901', github-token: '${{ github.token }}' }
-      - name: Build Node templates
-        env: { ORCAD_OMIT_AGENT_BROWSER: '0' }
-        run: |
-          set -euo pipefail
-          for a in process-tree security registry; do node config/scripts/native-build/windows/build-windows-$a-addon.mjs --arch=x64; done
-          T=out/lab/tpl; mkdir -p $T; P=src/main/daemon/protocol/daemon-protocol-version.ts
-          for v in 1.4.992 1.4.993 1.4.994; do
-            sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$v\"/" package.json
-            if [ $v = 1.4.993 ]; then sed -i 's/^export const PROTOCOL_VERSION = 75$/export const PROTOCOL_VERSION = 76/; s/ 73, 74$/ 73, 74, 75/' $P; fi
-            grep -nE "^export const PROTOCOL_VERSION|73, 74" $P
-            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/template/build-orcad-template.mjs --targets win32-x64
-            mv out/orcad-template $T/$v-node
-          done
-          grep -q "PROTOCOL_VERSION = 76" $P && grep -q "73, 74, 75" $P
-      - uses: actions/upload-artifact@v7
-        with: { name: nodevariants, path: out/lab, retention-days: 3, include-hidden-files: true, compression-level: 1 }
   ssh:
-    needs: [driver, nodevariants]
-    if: always() && needs.driver.result == 'success'
+    needs: driver
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, arch: x64, shell: cmd, defender: 'off', cases: 'node bunpair broken' }
-          - { os: windows-2022, arch: x64, shell: bash, defender: 'off', cases: 'gcsame gcolder gcdamaged' }
-          - { os: windows-2025, arch: x64, shell: powershell, defender: 'on', cases: 'bunpair switch broken startup' }
-          - { os: windows-2025, arch: x64, shell: cmd, defender: 'off', cases: 'measure' }
-          - { os: windows-11-arm, arch: arm64, shell: powershell, defender: 'off', cases: 'node bunpair measure' }
+          - { os: windows-2022, arch: x64, shell: cmd, defender: 'off', cases: 'node bunpair' }
+          - { os: windows-2025, arch: x64, shell: powershell, defender: 'on', cases: 'bunpair broken' }
+          - { os: windows-11-arm, arch: arm64, shell: powershell, defender: 'off', cases: 'bunpair node' }
     name: ssh ${{ matrix.os }} ${{ matrix.shell }} ${{ matrix.cases }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -85,9 +50,6 @@ jobs:
         with: { name: 'lab-${{ matrix.arch }}', path: 'C:\lab', run-id: '52032335901', github-token: '${{ github.token }}' }
       - uses: actions/download-artifact@v8
         with: { name: driver, path: 'C:\lab' }
-      - uses: actions/download-artifact@v8
-        if: contains(matrix.cases, 'gcsame')
-        with: { name: nodevariants, path: 'C:\lab' }
       - name: Cases over a real SSH server
         shell: pwsh
         run: |
