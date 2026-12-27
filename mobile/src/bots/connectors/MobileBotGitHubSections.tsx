@@ -14,12 +14,14 @@ export function GitHubAccountSection({
   account,
   hostBots,
   online,
-  onPickDefault
+  onPickDefault,
+  onUnlink
 }: {
   account: ReturnType<typeof gitHubLinkedAccounts>[number]
   hostBots: readonly PhoneBot[]
   online: boolean
   onPickDefault: () => void
+  onUnlink: (() => void) | null
 }) {
   const t = useMobileTranslation()
   const defaultBot = account.defaultBotId
@@ -36,6 +38,15 @@ export function GitHubAccountSection({
         disabled={!online}
         onPress={onPickDefault}
       />
+      {onUnlink ? (
+        <ListRow
+          title={t('bots.github.account.unlink', 'Unlink GitHub account')}
+          destructive
+          disabled={!online}
+          accessibilityRole="button"
+          onPress={onUnlink}
+        />
+      ) : null}
     </SettingsSection>
   )
 }
