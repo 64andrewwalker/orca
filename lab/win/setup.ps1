@@ -25,7 +25,7 @@ $sh = @{ powershell="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.
 if ($sh) { New-ItemProperty 'HKLM:\SOFTWARE\OpenSSH' DefaultShell -Value $sh -Force | Out-Null }
 if ($Defender -eq 'on') {
   Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -CloudBlockLevel High
-  Get-MpPreference | % ExclusionPath | % { Remove-MpPreference -ExclusionPath $_ }
+  Get-MpPreference | % ExclusionPath | ? { $_ } | % { Remove-MpPreference -ExclusionPath $_ }
   # Audit only: which of the common enterprise attack-surface rules would fire.
   $rules='01443614-cd74-433a-b99e-2ecdc07bfc25','d1e49aac-8f56-4280-b9ba-993a6d77406c','5beb7efe-fd9a-4556-801d-275e5ffc04cc','c0033c00-d16d-4114-a5a0-dc9b3a7d2ceb','b2b3f03d-6a65-4f7b-a9c7-1c7ef74a9ba4'
   Add-MpPreference -AttackSurfaceReductionRules_Ids $rules -AttackSurfaceReductionRules_Actions (@('AuditMode')*$rules.Count)
@@ -37,5 +37,5 @@ Restart-Service sshd; Start-Sleep 2; Get-Service sshd | ft -auto | Out-String
 # A real login must work before anything else counts.
 $who = & ssh -i C:\lab\id -o StrictHostKeyChecking=no -o UserKnownHostsFile=C:/lab/known -o IdentitiesOnly=yes -o BatchMode=yes "$User@127.0.0.1" whoami 2>&1 | Out-String
 "login says: $($who.Trim())"
-if ($who -notmatch "\\$User") { Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20 -ErrorAction SilentlyContinue | % Message; Get-Content C:\ProgramData\ssh\logs\sshd.log -Tail 30 -ErrorAction SilentlyContinue; throw 'SSH LOGIN FAILED' }
+if ($who -notmatch "(?m)(^|\\)$User\s*$") { Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20 -ErrorAction SilentlyContinue | % Message; Get-Content C:\ProgramData\ssh\logs\sshd.log -Tail 30 -ErrorAction SilentlyContinue; throw 'SSH LOGIN FAILED' }
 "LOGIN_OK"

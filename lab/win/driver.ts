@@ -9,6 +9,7 @@ import { managedOrcadSlot } from '@@/main/managed-server/lifecycle/orcad-managed
 import * as h from './host'
 const { say, remote, census, kindOf, daemons, serving, deploy, connect, kill, offer, R, ps } = h
 const name = process.argv[2]!
+setInterval(() => {}, 1000)
 let bad = 0,
   good = 0
 const check = async (n: string, f: () => unknown) => {
@@ -340,7 +341,12 @@ const EXPECT: Record<string, number> = {
   measure: 7
 }
 try {
-  await h.connection.connect()
+  await Promise.race([
+    h.connection.connect(),
+    h.sleep(90000).then(() => {
+      throw new Error('SSH connect hung')
+    })
+  ])
   say('SSH connected as', h.user)
   await cases[name]!()
 } catch (e: h.J) {

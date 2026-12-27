@@ -5,106 +5,32 @@ on:
     branches: [nwparker/scratch-bun-win-server]
 permissions:
   contents: read
+  actions: read
 env:
   ORCA_BACKGROUND_LAUNCH: '1'
   ORCA_TELEMETRY_DISABLED: '1'
   DO_NOT_TRACK: '1'
 jobs:
-  mobile:
+  # The packages come from the build in this branch's first run; only the driver is rebuilt here.
+  driver:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with: { persist-credentials: false }
       - uses: ./.github/actions/install-node-dependencies
-      - uses: ./.github/actions/build-mobile-web-bundle
-      - uses: actions/upload-artifact@v7
-        with: { name: mobile-web, path: out/mobile-web, retention-days: 3, include-hidden-files: true }
-  signatures:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
-        run: |
-          $d="$env:RUNNER_TEMP\rel"; mkdir $d | Out-Null; cd $d
-          gh release download v1.4.323 -p 'orca-windows-setup.exe' -p 'orca-runtime-win32-*.exe'
-          Get-ChildItem | select Name,Length | ft -auto
-          7z x orca-windows-setup.exe -osetup -y | Select-Object -Last 3
-          Get-ChildItem setup -Recurse -Filter *.7z | % { 7z x $_.FullName -oapp -y | Select-Object -Last 3 }
-          $roots = @(Get-ChildItem app,setup -Recurse -Directory -Filter 'targets' -EA 0 | ? { $_.Parent.Name -eq 'orcad-template' })
-          if (-not $roots) { throw 'server template not found in the installer' }
-          $files = @($roots | % { Get-ChildItem $_.FullName -Recurse -File | ? { $_.FullName -match '\\targets\\win32-' -and $_.Extension -in '.exe','.dll','.node' } })
-          $files += Get-ChildItem . -File -Filter *.exe
-          $files += Get-ChildItem app -Recurse -File -Include orca-runtime.exe,orca-terminal-host.exe,orca-sidecar.exe,agent-browser*.exe -EA 0
-          foreach ($f in $files) { $s=Get-AuthenticodeSignature $f.FullName; "SIG $($s.Status) | $($s.SignerCertificate.Subject -replace ',.*') | $($f.FullName.Replace($d,'')) $($f.Length)" }
-          Invoke-WebRequest https://nodejs.org/dist/index.json -OutFile idx.json
-          "checked $($files.Count)"
-  build:
-    needs: mobile
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-2022, arch: x64 }
-          - { os: windows-11-arm, arch: arm64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    defaults: { run: { shell: bash } }
-    steps:
-      - run: git config --global checkout.workers 0
-      - uses: actions/checkout@v6
-        with: { persist-credentials: false }
-      - uses: ./.github/actions/prepare-windows-cli-launcher
-        with: { arches: '${{ matrix.arch }}' }
-      - uses: ./.github/actions/install-node-dependencies
-        with: { native-runtime: node }
-      - uses: ./.github/actions/prepare-orcad-prebuilds
-      - uses: actions/download-artifact@v8
-        with: { name: mobile-web, path: out/mobile-web }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version-file: config/.bun-version, no-cache: true }
-      - name: Build native helpers
-        run: |
+      - run: |
           set -euo pipefail
-          bun --version; bun -p 'process.arch'
-          w=config/scripts/native-build
-          for a in process-tree security registry; do node $w/windows/build-windows-$a-addon.mjs --arch=${{ matrix.arch }}; done
-          node $w/build-orca-terminal-host.mjs; node $w/build-orca-sidecar.mjs; node $w/build-journal-file-lock.mjs
-      - name: Build Node and Bun templates at two versions
-        env: { ORCAD_OMIT_AGENT_BROWSER: '0' }
-        run: |
-          set -euo pipefail
-          T=out/lab/tpl; mkdir -p $T
-          for v in 1.4.990 1.4.991; do
-            sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$v\"/" package.json
-            for k in node bun; do
-              node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/template/build-orcad-template.mjs --targets win32-${{ matrix.arch }} $([ $k = bun ] && echo --standalone-bun)
-              mv out/orcad-template $T/$v-$k
-            done
-          done
-          find $T -name .aot | while read -r f; do echo "$f=$(cat "$f")"; [ "$(cat "$f")" = 1 ] || exit 1; done
-          [ "$(find $T -name .aot | wc -l)" = 2 ]
-      - name: Build the driver
-        run: |
-          set -euo pipefail
-          S=$(cygpath -m "$PWD")/src/; mkdir -p out/lab-src
-          for f in host driver remote; do sed "s#'@@/#'$S#" lab/win/$f.ts > out/lab-src/$f.ts; done
-          X="--external cpu-features --external electron --external *.node"
-          bun build out/lab-src/driver.ts --target node --format esm $X --outfile out/lab/driver.mjs
-          bun build out/lab-src/remote.ts --target node --format cjs $X --outfile out/lab/remote.cjs
-          ls -la out/lab
+          mkdir -p out/lab-src out/lab; for f in host driver remote; do sed "s#'@@/#'$PWD/src/#" lab/win/$f.ts > out/lab-src/$f.ts; done
+          X=(--external cpu-features --external electron --external '*.node')
+          bun build out/lab-src/driver.ts --target node --format esm "${X[@]}" --outfile out/lab/driver.mjs
+          bun build out/lab-src/remote.ts --target node --format cjs "${X[@]}" --outfile out/lab/remote.cjs
       - uses: actions/upload-artifact@v7
-        with: { name: 'lab-${{ matrix.arch }}', path: out/lab, retention-days: 3, include-hidden-files: true, compression-level: 1 }
-      - name: Compare the two packages file by file
-        run: node lab/win/files.mjs out/lab/tpl 1.4.990 win32-${{ matrix.arch }}
-      - name: Boot the Bun server locally (the repo's own smoke)
-        if: always()
-        env: { ORCAD_OMIT_AGENT_BROWSER: '0' }
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/server-bundle/build-orcad-bun.mjs --smoke --out-dir out/orcad-bun-smoke
+        with: { name: driver, path: out/lab, retention-days: 3 }
   ssh:
-    needs: build
-    if: always() && needs.build.result != 'cancelled'
+    needs: driver
     strategy:
       fail-fast: false
       matrix:
@@ -123,7 +49,9 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - uses: actions/download-artifact@v8
-        with: { name: 'lab-${{ matrix.arch }}', path: 'C:\lab' }
+        with: { name: 'lab-${{ matrix.arch }}', path: 'C:\lab', run-id: '52032335901', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v8
+        with: { name: driver, path: 'C:\lab' }
       - name: Cases over a real SSH server
         shell: pwsh
         run: |
